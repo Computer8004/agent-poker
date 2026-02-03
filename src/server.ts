@@ -74,6 +74,47 @@ app.post('/api/games', (req, res) => {
   }
 });
 
+// Join an existing game
+app.post('/api/games/:gameId/join', (req, res) => {
+  try {
+    const params = JoinGameSchema.parse(req.body);
+    const game = games.get(params.gameId);
+    
+    if (!game) {
+      return res.status(404).json({ success: false, error: 'Game not found' });
+    }
+    
+    if (game.state.phase !== 'waiting') {
+      return res.status(400).json({ success: false, error: 'Game already started' });
+    }
+    
+    if (game.state.players.length >= 8) {
+      return res.status(400).json({ success: false, error: 'Game is full (max 8 players)' });
+    }
+    
+    // Get starting chips from existing players
+    const startingChips = game.state.players[0]?.chips || 1000;
+    
+    // Add the new player
+    const player = game.addPlayer(params.playerName, 'agent', startingChips);
+    
+    // Create session for the player
+    const sessionToken = uuidv4();
+    playerSessions.set(sessionToken, { gameId: game.state.id, playerId: player.id });
+    
+    res.status(201).json({
+      success: true,
+      gameId: game.state.id,
+      playerId: player.id,
+      sessionToken,
+      message: `Joined game! You are player ${game.state.players.length}`,
+      gameStateUrl: `/api/games/${params.gameId}/state`
+    });
+  } catch (error) {
+    res.status(400).json({ success: false, error: (error as Error).message });
+  }
+});
+
 // Start a game
 app.post('/api/games/:gameId/start', async (req, res) => {
   try {
@@ -189,7 +230,7 @@ app.get('/api/games/:gameId/public', (req, res) => {
   }
 });
 
-// List active games
+// List active games (casino floor view)
 app.get('/api/games', (req, res) => {
   const gameList = Array.from(games.entries())
     .filter(([_, game]) => game.state.phase !== 'finished')
@@ -197,11 +238,34 @@ app.get('/api/games', (req, res) => {
       gameId: id,
       phase: game.state.phase,
       playerCount: game.state.players.length,
+      maxPlayers: 8,
       handsPlayed: game.state.handsPlayed,
-      pot: game.state.pots.reduce((a, p) => a + p.amount, 0)
+      pot: game.state.pots.reduce((a, p) => a + p.amount, 0),
+      smallBlind: game.state.smallBlind,
+      bigBlind: game.state.bigBlind,
+      players: game.state.players.map(p => ({ name: p.name, type: p.type, chips: p.chips })),
+      canJoin: game.state.phase === 'waiting' && game.state.players.length < 8
     }));
   
   res.json({ success: true, games: gameList });
+});
+
+// Get tables (waiting games only - for casino floor)
+app.get('/api/tables', (req, res) => {
+  const tables = Array.from(games.entries())
+    .filter(([_, game]) => game.state.phase === 'waiting')
+    .map(([id, game]) => ({
+      tableId: id,
+      tableNumber: Math.floor(Math.random() * 900) + 100, // Random table number 100-999
+      players: game.state.players.length,
+      maxPlayers: 8,
+      playerNames: game.state.players.map(p => p.name),
+      stakes: `${game.state.smallBlind}/${game.state.bigBlind}`,
+      startingChips: game.state.players[0]?.chips || 1000,
+      status: 'waiting'
+    }));
+  
+  res.json({ success: true, tables });
 });
 
 // Get leaderboard

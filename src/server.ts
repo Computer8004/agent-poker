@@ -81,10 +81,13 @@ app.post('/api/games/:gameId/start', async (req, res) => {
     if (!game) {
       return res.status(404).json({ success: false, error: 'Game not found' });
     }
-    
+
+    // Enable manual mode for REST API control
+    game.enableManualMode();
+
     // Start game asynchronously
     game.startGame().catch(console.error);
-    
+
     res.json({
       success: true,
       message: 'Game started!',
@@ -121,51 +124,50 @@ app.get('/api/games/:gameId/state', (req, res) => {
 });
 
 // Take an action (requires session token)
-app.post('/api/games/:gameId/action', (req, res) => {
+app.post('/api/games/:gameId/action', async (req, res) => {
   try {
     const sessionToken = req.headers.authorization?.replace('Bearer ', '');
     if (!sessionToken) {
       return res.status(401).json({ success: false, error: 'Missing session token' });
     }
-    
+
     const session = playerSessions.get(sessionToken);
     if (!session || session.gameId !== req.params.gameId) {
       return res.status(403).json({ success: false, error: 'Invalid session' });
     }
-    
+
     const game = games.get(req.params.gameId);
     if (!game) {
       return res.status(404).json({ success: false, error: 'Game not found' });
     }
-    
+
     const action = ActionSchema.parse(req.body);
     const player = game.state.players.find(p => p.id === session.playerId);
-    
+
     if (!player) {
       return res.status(404).json({ success: false, error: 'Player not found' });
     }
-    
+
     // Check if it's this player's turn
-    const activePlayer = game.state.players.find(p => 
+    const activePlayer = game.state.players.find(p =>
       game.state.players.filter(pl => pl.status !== 'sitting-out')[game.state.activePlayerIndex]?.id === p.id
     );
-    
+
     if (activePlayer?.id !== session.playerId) {
-      return res.status(400).json({ 
-        success: false, 
+      return res.status(400).json({
+        success: false,
         error: 'Not your turn',
         currentPlayer: activePlayer?.name,
         currentPlayerId: activePlayer?.id
       });
     }
-    
-    // Execute action (in async mode this would queue the action)
-    // For REST API, we'll store the action request and process it
-    // This is simplified - in production you'd want a proper action queue
-    
+
+    // Submit the action to the game
+    await game.submitAction(session.playerId, action.type, action.amount);
+
     res.json({
       success: true,
-      message: `Action ${action.type} recorded`,
+      message: `Action ${action.type} executed successfully`,
       getStateUrl: `/api/games/${req.params.gameId}/state`
     });
   } catch (error) {

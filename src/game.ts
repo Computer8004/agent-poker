@@ -90,6 +90,8 @@ export interface VisibleGameState {
 export class PokerGame {
   state: GameState;
   private actionCallbacks: Map<string, (state: VisibleGameState) => Promise<Action>> = new Map();
+  private pendingActionResolve: ((action: Action) => void) | null = null;
+  private isManualMode: boolean = false;
 
   constructor(
     smallBlind: number = 10,
@@ -137,6 +139,67 @@ export class PokerGame {
 
   setActionCallback(playerId: string, callback: (state: VisibleGameState) => Promise<Action>) {
     this.actionCallbacks.set(playerId, callback);
+  }
+
+  enableManualMode() {
+    this.isManualMode = true;
+  }
+
+  async submitAction(playerId: string, actionType: Action['type'], amount?: number): Promise<void> {
+    if (!this.isManualMode) {
+      throw new Error('Game is not in manual mode');
+    }
+
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player) throw new Error('Player not found');
+
+    const activePlayer = this.getCurrentActivePlayer();
+    if (!activePlayer || activePlayer.id !== playerId) {
+      throw new Error('Not your turn');
+    }
+
+    const action: Action = {
+      playerId,
+      type: actionType,
+      amount: amount || 0,
+      timestamp: Date.now(),
+      phase: this.state.phase
+    };
+
+    // Validate action
+    const toCall = this.state.currentBet - player.currentBet;
+    
+    switch (actionType) {
+      case 'check':
+        if (toCall !== 0) throw new Error('Cannot check when there is a bet to call');
+        break;
+      case 'call':
+        if (toCall === 0) throw new Error('Cannot call when there is no bet to call');
+        if (player.chips < toCall && player.chips > 0) {
+          action.type = 'all-in';
+          action.amount = player.chips;
+        }
+        break;
+      case 'bet':
+      case 'raise':
+        if (amount === undefined) throw new Error('Amount required for bet/raise');
+        const raiseTotal = amount;
+        if (raiseTotal < this.state.minRaise) throw new Error(`Raise must be at least ${this.state.minRaise}`);
+        if (raiseTotal > player.chips + player.currentBet) throw new Error('Not enough chips');
+        break;
+      case 'all-in':
+        action.amount = player.chips;
+        break;
+    }
+
+    // Execute the action
+    await this.executeAction(playerId, action);
+
+    // Resume the betting round
+    if (this.pendingActionResolve) {
+      this.pendingActionResolve(action);
+      this.pendingActionResolve = null;
+    }
   }
 
   async startGame(): Promise<void> {
@@ -275,6 +338,13 @@ export class PokerGame {
 
   private async getAction(player: Player): Promise<Action> {
     const visibleState = this.getVisibleState(player.id);
+    
+    // In manual mode, wait for action to be submitted via API
+    if (this.isManualMode && (player.type === 'human' || player.type === 'agent')) {
+      return new Promise<Action>((resolve) => {
+        this.pendingActionResolve = resolve;
+      });
+    }
     
     // If it's a bot/agent with a callback, use it
     const callback = this.actionCallbacks.get(player.id);

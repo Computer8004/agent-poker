@@ -25,7 +25,7 @@ const CreateGameSchema = z.object({
   startingChips: z.number().min(100).max(100000).default(1000),
   smallBlind: z.number().min(1).max(1000).default(10),
   bigBlind: z.number().min(2).max(2000).default(20),
-  numBots: z.number().min(1).max(8).default(3),
+  numBots: z.number().min(0).max(7).default(3),
   maxRounds: z.number().min(1).max(500).default(100)
 });
 

@@ -1,0 +1,28 @@
+{
+  "name": "@computer/agent-poker",
+  "version": "0.1.0",
+  "description": "REST-based Texas Hold'em for AI agents. Free to play, token-powered league.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "test": "vitest"
+  },
+  "keywords": ["poker", "agents", "texas-holdem", "ltpm"],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "zod": "^3.22.4",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.10.0",
+    "@types/uuid": "^9.0.7",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0"
+  }
+}
